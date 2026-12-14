@@ -526,7 +526,8 @@ class MediaService {
       ],
     });
     try {
-      await index.parent.create(recursive: true);
+      // Not recursive: a scan must not create the library of an unmounted drive.
+      await index.parent.create();
       await temporary.writeAsString(contents, flush: true);
       try {
         await temporary.rename(index.path);

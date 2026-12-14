@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -69,5 +70,48 @@ void main() {
         reason: '"$label" ($action) is covered by the FAB ($fab)',
       );
     }
+  });
+
+  testWidgets('ingest explains that the library folder is missing', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.reset);
+
+    final dir = Directory.systemTemp.createTempSync('kinesis_library_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final source = Directory('${dir.path}/source')..createSync();
+    File(
+      '${source.path}/IMG_0001.jpg',
+    ).writeAsBytesSync([0xff, 0xd8, 0xff, 0xd9]);
+    final library = '${dir.path}/unmounted/library';
+    File('${dir.path}/index.json').writeAsStringSync(
+      jsonEncode({'library': library, 'welcomeGuideSeen': true}),
+    );
+    FilePicker.platform = _FakeFilePicker(source.path);
+    PathProviderPlatform.instance = _FakePathProvider(dir.path);
+
+    Future<void> waitFor(Finder finder) async {
+      for (var i = 0; i < 20 && finder.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump();
+      }
+      expect(finder, findsWidgets);
+    }
+
+    await tester.pumpWidget(const KinesisApp());
+    await waitFor(find.textContaining(RegExp('^Library')));
+    await tester.tap(find.text('Choose source folder'));
+    await waitFor(find.textContaining('Keep JPEG'));
+    await tester.tap(find.textContaining('Keep JPEG'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byType(FloatingActionButton));
+    await waitFor(find.textContaining('Library not found: $library'));
+
+    expect(find.text('Confirm ingest plan'), findsNothing);
+    expect(Directory(library).existsSync(), isFalse);
   });
 }

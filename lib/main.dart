@@ -620,6 +620,20 @@ class _KinesisHomeState extends State<KinesisHome> {
       await _chooseLibrary();
       if (_library == null) return;
     }
+    final library = _library!;
+    if (!SafStorage.isUri(library) && !await Directory(library).exists()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Library not found: $library. Connect its drive and choose the '
+            'source folder again, or choose another library. Nothing was '
+            'copied.',
+          ),
+        ),
+      );
+      return;
+    }
     const planner = ImportPlanner();
     final plan = _decisions.entries.fold(
       const ImportPlan(toImport: [], toDelete: [], skipped: []),

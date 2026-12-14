@@ -1,11 +1,41 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../domain/media.dart';
 import '../services/cr3_preview.dart';
+import '../services/jpeg_preview.dart';
 import '../services/saf_storage.dart';
+
+/// Widest decode served from a camera's embedded ~1620x1080 preview; its short
+/// side still covers this in portrait.
+const _maxThumbnailWidth = 1080;
+
+/// Decodes the small preview embedded in a camera JPEG instead of the whole
+/// file, which is slow to read from a card. Falls back to the full image.
+@visibleForTesting
+class ThumbnailFileImage extends FileImage {
+  const ThumbnailFileImage(super.file);
+
+  @override
+  ImageStreamCompleter loadImage(FileImage key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(
+        codec: _load(decode),
+        scale: key.scale,
+        debugLabel: file.path,
+      );
+
+  Future<ui.Codec> _load(ImageDecoderCallback decode) async {
+    final preview = await readJpegPreview(file);
+    return decode(
+      preview == null
+          ? await ui.ImmutableBuffer.fromFilePath(file.path)
+          : await ui.ImmutableBuffer.fromUint8List(preview),
+    );
+  }
+}
 
 /// Renders a media thumbnail, falling back to the JPEG preview embedded in a
 /// CR3 when no paired JPEG exists.
@@ -108,13 +138,22 @@ class _MediaPreviewState extends State<MediaPreview> {
     );
   }
 
-  Widget _image(String path) => Image.file(
-    File(path),
-    fit: widget.fit,
-    width: double.infinity,
-    height: double.infinity,
-    cacheWidth: widget.cacheWidth,
-    gaplessPlayback: true,
-    errorBuilder: (_, _, _) => widget.errorPlaceholder ?? widget.placeholder,
-  );
+  Widget _image(String path) {
+    final file = File(path);
+    final cacheWidth = widget.cacheWidth;
+    return Image(
+      image: ResizeImage.resizeIfNeeded(
+        cacheWidth,
+        null,
+        cacheWidth != null && cacheWidth <= _maxThumbnailWidth
+            ? ThumbnailFileImage(file)
+            : FileImage(file),
+      ),
+      fit: widget.fit,
+      width: double.infinity,
+      height: double.infinity,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => widget.errorPlaceholder ?? widget.placeholder,
+    );
+  }
 }
